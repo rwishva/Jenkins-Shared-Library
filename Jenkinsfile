@@ -78,7 +78,7 @@ pipeline {
     stage('Find & rebuild latest successful branch in dev') {
       when {
         expression {
-          true // to disable this stage
+          false // to disable this stage
         }
       }
       steps {
@@ -111,5 +111,21 @@ pipeline {
         }
       }
     }
+    stage('rebuild for prod') {
+      when {
+        expression {
+          params.buildenv == 'prod'
+        }
+      }
+      steps {
+        script {        
+        build job: jobFullName, branch: 'main',
+                //parameters: previousParams,
+                wait: false,
+                propagate: false
+
+        // stop building project
+        echo "Rebuild queued for '${decodedName}' using parameters from #${buildNumber}"
+        }
   }
 }
