@@ -119,8 +119,8 @@ pipeline {
       }
       steps {
         script {        
-          build job: 
-            jobFullName, 
+          build 
+            job: 'web-site', 
             branch: 'main',
             wait: false,
             propagate: false,
