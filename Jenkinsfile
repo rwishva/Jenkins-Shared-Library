@@ -119,11 +119,10 @@ pipeline {
       }
       steps {
         script {        
-          build 
-            job: 'web-site', 
+          build job: 'web-site', 
             branch: 'main',
             wait: false,
-            propagate: false,
+            propagate: false
             //parameters: previousParams
 
           // stop building project
