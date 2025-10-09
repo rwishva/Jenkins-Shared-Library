@@ -126,7 +126,7 @@ pipeline {
             //parameters: previousParams
 
           // stop building project
-          echo "Rebuild queued for '${decodedName}' using parameters from #${buildNumber}"
+          echo "Rebuild queued for main branch using parameters from"
         }
       }
     }
