@@ -130,6 +130,13 @@ pipeline {
     )
   }
 
+  environment {
+    // GitLab API details (used by latestSuccessfulTagFromGitLab)
+    GITLAB_API_BASE   = 'https://github.com/rwishva'   // <-- set yours
+    GITLAB_PROJECT_ID = 'Jenkins-Shared-Library/'                                // <-- numeric id or URL-encoded path
+  }
+
+
   stages {
     stage('Print parameters') {
       steps {
@@ -139,42 +146,44 @@ pipeline {
         echo "isStrapiEvent: ${params.isStrapiEvent}"
       }
     }
-    stage('Find & rebuild latest successful branch in dev') {
-      when {
-        expression {
-          false // to disable this stage
-        }
-      }
-      steps {
-        script {
-        def pick = latestSuccessfulBranchOrMR(params.PROJECT_A_PATH, params.BRANCH_FILTER_REGEX)
-        if (!pick) {
-            error "No branch with a successful build found in ${params.PROJECT_A_PATH}"
-        }
+  stage('Find & trigger latest successful TAG') {
+    steps {
+      script {
+        // REQUIRED inputs for the helper:
+        // - params.PROJECT_A_PATH      -> multibranch full name (e.g., "l/Orchestral Website (Production)")
+        // - env.GITLAB_API_BASE        -> e.g., "https://gitlab.example.com/api/v4" or "https://gitlab.com/api/v4"
+        // - env.GITLAB_PROJECT_ID      -> GitLab project ID or URL-encoded path
+        // - 'gitlab-api-token'         -> Jenkins Secret Text credId (GitLab PAT)
+        // - 'jenkins-api-user'         -> Jenkins Username/Password credId (for Jenkins JSON API GET)
+        // - params.TAG_REGEX           -> e.g., '^v\\d+\\.\\d+\\.\\d+$'  (optional)
+        // - params.TAG_PICK_MODE       -> 'semver' or 'latest-commit'   (optional)
 
-        def jobFullName = pick.job.fullName
-        def decodedName = java.net.URLDecoder.decode(pick.job.name, 'UTF-8')
-        def buildNumber = pick.run.number
-        echo "Selected branch: ${decodedName}, last successful #${buildNumber}"
+        def sel = latestSuccessfulTagFromGitLab(
+          params.PROJECT_A_PATH,                // multibranchPath
+          env.GITLAB_API_BASE,                  // gitlabBase
+          env.GITLAB_PROJECT_ID,                // gitlabProjectId
+          'gitlab-api-token',                   // gitlabTokenId  (Secret Text)
+          'jenkins-api-user',                   // jenkinsApiCredId (Username/Password)
+          params.TAG_REGEX ?: '.*',             // tagRegex
+          params.TAG_PICK_MODE ?: 'semver'      // pickMode
+        )
 
-        def paramsAction = pick.run.getAction(hudson.model.ParametersAction)
-        def previousParams = paramsAction ? paramsAction.parameters.collect {
-            string(name: it.name, value: it.value.toString())
-        } : []
+        echo "Selected tag: ${sel.tag}"
+        echo "Last successful at: ${new Date(sel.lastSuccessTs)}"
+        echo "Child job: ${sel.jobFullName}"
 
-        // Re-lookup job (String only, serializable)
-        //stop building project
-        
-        build job: jobFullName,
-                //parameters: previousParams,
-                wait: false,
-                propagate: false
+        // Trigger the tag child job (no params → use its defaults)
+        steps.build(
+          job: sel.jobFullName,
+          // parameters: [...],   // add only if you need to override defaults
+          wait: false,
+          propagate: false
+        )
 
-        // stop building project
-        echo "Rebuild queued for '${decodedName}' using parameters from #${buildNumber}"
-        }
+        echo "Queued rebuild for tag '${sel.tag}'"
       }
     }
+  }
     stage('rebuild for prod') {
       when {
         expression {
