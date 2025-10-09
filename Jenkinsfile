@@ -119,7 +119,7 @@ pipeline {
       }
       steps {
         script {        
-          build job: 'web-site', 
+          steps.build job: 'web-site', 
                 parameters: [
                   string(name: 'branch', value: 'main')
                 ],
