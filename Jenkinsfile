@@ -120,10 +120,12 @@ pipeline {
       steps {
         script {        
           build job: 'web-site', 
-            branch: 'main',
-            wait: false,
-            propagate: false
-            //parameters: previousParams
+                parameters: [
+                  string(name: 'branch', value: 'main')
+                ],
+                wait: false,
+                propagate: false
+                //parameters: previousParams
 
           // stop building project
           echo "Rebuild queued for main branch using parameters from"
