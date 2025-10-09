@@ -127,5 +127,6 @@ pipeline {
         // stop building project
         echo "Rebuild queued for '${decodedName}' using parameters from #${buildNumber}"
         }
-  }
+      }
+    } 
 }
