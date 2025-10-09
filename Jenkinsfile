@@ -119,14 +119,21 @@ pipeline {
       }
       steps {
         script {        
-        build job: jobFullName, branch: 'main',
-                //parameters: previousParams,
-                wait: false,
-                propagate: false
+          build job: 
+            jobFullName, 
+            branch: 'main',
+            wait: false,
+            propagate: false,
+            //parameters: previousParams
 
-        // stop building project
-        echo "Rebuild queued for '${decodedName}' using parameters from #${buildNumber}"
+          // stop building project
+          echo "Rebuild queued for '${decodedName}' using parameters from #${buildNumber}"
         }
       }
-    } 
+    }
+  }  
+  post {
+    always {
+      echo "Pipeline completed."
+    }
 }
