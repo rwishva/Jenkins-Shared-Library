@@ -1,43 +1,107 @@
 @Library ('Jenkins-Shared-Library')_
+
+
 // === helpers (must be above pipeline) ========================================
-@NonCPS
-def latestSuccessfulBranchOrMR(String multibranchPath, String includeRegex = '.*') {
-  def jx = jenkins.model.Jenkins.get()
-  def mb = jx.getItemByFullName(multibranchPath)
-  if (!mb) { error "Multibranch job not found: ${multibranchPath}" }
+/**
+ * Find the latest GitLab tag that ALSO has a lastSuccessfulBuild in the given multibranch project.
+ * pickMode: 'semver' or 'latest-commit'
+ * tagRegex: e.g. '^v\\d+\\.\\d+\\.\\d+$'  (default: match all)
+ *
+ * Returns a Map:
+ *   [ tag: <String>, jobFullName: <String>, lastSuccessTs: <long> ]
+ *
+ * NOTE: This is CPS-safe (uses httpRequest). Call inside a `script {}` or a stage step context.
+ */
+def latestSuccessfulTagFromGitLab(
+  String multibranchPath,
+  String gitlabBase,
+  String gitlabProjectId,
+  String gitlabTokenId,
+  String jenkinsApiCredId,
+  String tagRegex = '.*',
+  String pickMode = 'semver'
+) {
+  withCredentials([
+    string(credentialsId: gitlabTokenId, variable: 'GITLAB_TOKEN'),
+    usernamePassword(credentialsId: jenkinsApiCredId, usernameVariable: 'JUSER', passwordVariable: 'JAPI')
+  ]) {
+    // --- 1) Get tags from GitLab (newest first) ---
+    def projEnc = java.net.URLEncoder.encode(gitlabProjectId, 'UTF-8')
+    def tagsUrl = "${gitlabBase}/projects/${projEnc}/repository/tags?per_page=100&order_by=updated&sort=desc"
+    def tagsResp = httpRequest url: tagsUrl,
+                               httpMode: 'GET',
+                               customHeaders: [[name: 'PRIVATE-TOKEN', value: env.GITLAB_TOKEN]],
+                               validResponseCodes: '200'
+    def tags = new groovy.json.JsonSlurperClassic().parseText(tagsResp.content) ?: []
 
-  def bestRun  = null
-  def bestJob  = null
-  def pattern  = includeRegex ? includeRegex : '.*'
+    def regex = tagRegex ? ~/${tagRegex}/ : ~/.*/
+    def eligible = tags.findAll { t -> (t.name ?: '') ==~ regex }
+    if (!eligible) {
+      error "No GitLab tags matched regex '${tagRegex}'."
+    }
 
-  // Collect branch jobs + merge request jobs (if present)
-  def allJobs = []
-  mb.getAllItems(org.jenkinsci.plugins.workflow.job.WorkflowJob).each { job ->
-    allJobs << job
-  }
+    // --- 2) Get Jenkins child jobs & their lastSuccessfulBuild ---
+    def base = (env.JENKINS_URL ?: '').trim()
+    if (!base) error 'JENKINS_URL is not set (Manage Jenkins → System → Jenkins Location).'
+    if (!base.endsWith('/')) base += '/'
 
-  // Also check nested folders (like "Merge Requests" or "PRs")
-  mb.getItems().each { item ->
-    if (item instanceof com.cloudbees.hudson.plugins.folder.Folder) {
-      item.getAllItems(org.jenkinsci.plugins.workflow.job.WorkflowJob).each { job ->
-        allJobs << job
+    // Encode multibranch path into /job/... segments
+    def jobPath = multibranchPath.split('/').collect { java.net.URLEncoder.encode(it, 'UTF-8') }.join('/job/')
+    def api = "${base}job/${jobPath}/api/json?tree=jobs[name,lastSuccessfulBuild[number,timestamp]]"
+
+    def jresp = httpRequest url: api,
+                            httpMode: 'GET',
+                            authentication: jenkinsApiCredId,
+                            validResponseCodes: '200'
+    def jdata = new groovy.json.JsonSlurperClassic().parseText(jresp.content)
+    def jobs = (jdata.jobs ?: [])
+
+    // Map: childNameDecoded -> lastSuccessTs
+    def successByName = [:]
+    jobs.each { j ->
+      if (j.lastSuccessfulBuild) {
+        def decoded = java.net.URLDecoder.decode(j.name ?: '', 'UTF-8')
+        successByName[decoded] = (j.lastSuccessfulBuild.timestamp as long)
       }
     }
-  }
 
-  allJobs.each { job ->
-    def decodedName = java.net.URLDecoder.decode(job.name, 'UTF-8')
-    if (!(decodedName ==~ pattern)) { return }
-
-    def ls = job.getLastSuccessfulBuild()
-    if (ls && (!bestRun || ls.getTimeInMillis() > bestRun.getTimeInMillis())) {
-      bestRun = ls
-      bestJob = job
+    // --- 3) Intersect GitLab tags with Jenkins success list ---
+    def candidates = eligible.findAll { t -> successByName.containsKey(t.name) }
+    if (!candidates) {
+      error "No GitLab tags have a successful Jenkins build under '${multibranchPath}'."
     }
-  }
 
-  return bestJob && bestRun ? [job: bestJob, run: bestRun] : null
+    // --- 4) Pick “latest” among candidates ---
+    def pick
+    if (pickMode == 'semver') {
+      // Parse semver key; fall back to [0,0,0] if not parsable
+      def parsed = candidates.collect { t ->
+        def m = (t.name =~ /(\d+)\.(\d+)\.(\d+)(?:[-+].*)?/)
+        def key = m ? [m[0][1] as int, m[0][2] as int, m[0][3] as int] : [0,0,0]
+        [tag: t, key: key]
+      }
+      pick = parsed.max { it.key }?.tag
+    } else {
+      // latest-commit (by tag commit date in GitLab)
+      pick = candidates.max { t ->
+        def cd = t.commit?.committed_date
+        cd ? Date.parse("yyyy-MM-dd'T'HH:mm:ssX", cd).time : 0L
+      }
+    }
+
+    if (!pick) error 'Failed to select a tag.'
+
+    // --- 5) Return simple data (serializable) ---
+    def encChild = java.net.URLEncoder.encode(pick.name, 'UTF-8').replace('+','%20')
+    def childFull = "${multibranchPath}/${encChild}"
+    return [
+      tag          : pick.name,
+      jobFullName  : childFull,
+      lastSuccessTs: successByName[pick.name] as long
+    ]
+  }
 }
+
 // ============================================================================
 
 pipeline {
