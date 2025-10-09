@@ -78,7 +78,7 @@ pipeline {
     stage('Find & rebuild latest successful branch in dev') {
       when {
         expression {
-          false // to disable this stage
+          true // to disable this stage
         }
       }
       steps {
