@@ -28,6 +28,7 @@ def latestSuccessfulTagFromGitLab(
     // --- 1) Get tags from GitLab (newest first) ---
     def projEnc = java.net.URLEncoder.encode(gitlabProjectId, 'UTF-8')
     def tagsUrl = "${gitlabBase}/${projEnc}/tags?per_page=100&order_by=updated&sort=desc"
+    echo "we are here "
     def tagsResp = httpRequest url: tagsUrl,
                                httpMode: 'GET',
                                customHeaders: [[name: 'PRIVATE-TOKEN', value: env.GITLAB_TOKEN]],
