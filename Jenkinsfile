@@ -27,7 +27,7 @@ def latestSuccessfulTagFromGitLab(
   ]) {
     // --- 1) Get tags from GitLab (newest first) ---
     def projEnc = java.net.URLEncoder.encode(gitlabProjectId, 'UTF-8')
-    def tagsUrl = "${gitlabBase}/projects/${projEnc}/repository/tags?per_page=100&order_by=updated&sort=desc"
+    def tagsUrl = "${gitlabBase}/${projEnc}/tags?per_page=100&order_by=updated&sort=desc"
     def tagsResp = httpRequest url: tagsUrl,
                                httpMode: 'GET',
                                customHeaders: [[name: 'PRIVATE-TOKEN', value: env.GITLAB_TOKEN]],
@@ -133,7 +133,7 @@ pipeline {
   environment {
     // GitLab API details (used by latestSuccessfulTagFromGitLab)
     GITLAB_API_BASE   = 'https://github.com/rwishva'   // <-- set yours
-    GITLAB_PROJECT_ID = ''                                // <-- numeric id or URL-encoded path
+    GITLAB_PROJECT_ID = 'Jenkins-Shared-Library'       // <-- numeric id or URL-encoded path
   }
 
 
