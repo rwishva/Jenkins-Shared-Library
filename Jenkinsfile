@@ -133,7 +133,7 @@ pipeline {
   environment {
     // GitLab API details (used by latestSuccessfulTagFromGitLab)
     GITLAB_API_BASE   = 'https://github.com/rwishva'   // <-- set yours
-    GITLAB_PROJECT_ID = 'Jenkins-Shared-Library/'                                // <-- numeric id or URL-encoded path
+    GITLAB_PROJECT_ID = ''                                // <-- numeric id or URL-encoded path
   }
 
 
